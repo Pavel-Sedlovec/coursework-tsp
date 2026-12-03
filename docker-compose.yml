@@ -1,0 +1,61 @@
+# Три контейнера: Postgres, FastAPI, окно Qt.
+# Порт 5432 на хосте занят, поэтому Postgres снаружи слушает 8080.
+# Между контейнерами по-прежнему db:5432 — проброс нужен только с твоей машины.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tsp
+      POSTGRES_PASSWORD: tsp
+      POSTGRES_DB: tsp
+    ports:
+      - "8080:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tsp -d tsp"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://tsp:tsp@db:5432/tsp
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  qt:
+    build: ./qt_client
+    environment:
+      API_URL: http://api:8000
+      DISPLAY: ${DISPLAY:-:0}
+      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-}
+      XDG_RUNTIME_DIR: ${XDG_RUNTIME_DIR:-/mnt/wslg/runtime-dir}
+      PULSE_SERVER: ${PULSE_SERVER:-unix:/mnt/wslg/PulseServer}
+      QT_QPA_PLATFORM: ${QT_QPA_PLATFORM:-xcb}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - /mnt/wslg:/mnt/wslg
+    depends_on:
+      api:
+        condition: service_healthy
+    ipc: host
+
+volumes:
+  pgdata:
