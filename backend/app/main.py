@@ -157,3 +157,9 @@ def solve_route(body: SolveIn):
 @app.get("/logs")
 def logs():
     return db.list_logs()
+
+
+@app.get("/stats")
+def stats():
+    """Активность по журналу: сколько раз каждое действие."""
+    return db.activity_stats()

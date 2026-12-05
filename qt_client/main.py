@@ -105,6 +105,9 @@ class Api:
     def logs(self):
         return self._call("GET", "/logs")
 
+    def stats(self):
+        return self._call("GET", "/stats")
+
 
 class LogDialog(QDialog):
     """Просто текст. Кнопка ещё раз забирает журнал с сервера."""
@@ -136,6 +139,98 @@ class LogDialog(QDialog):
             f"{row['created_at']}  {row['action']}  {row['message']}" for row in rows
         ]
         self.text.setPlainText("\n".join(lines))
+
+
+# Подписи действий в журнале — для подписей на графике.
+ACTION_TITLES = {
+    "solve": "Решения",
+    "create": "Создания",
+    "update": "Обновления",
+    "delete": "Удаления",
+    "restore": "Восстановления",
+}
+
+
+class ActivityChart(QWidget):
+    """Столбчатый график: сколько раз каждое действие в логах."""
+
+    def __init__(self):
+        super().__init__()
+        self.bars = []  # list of (label, count)
+        self.setMinimumSize(420, 280)
+
+    def set_data(self, rows):
+        self.bars = [
+            (ACTION_TITLES.get(row["action"], row["action"]), int(row["count"]))
+            for row in rows
+        ]
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.fillRect(self.rect(), QColor("#fffdf8"))
+
+        if not self.bars:
+            painter.setPen(QColor("#6f675e"))
+            painter.drawText(self.rect(), Qt.AlignCenter, "Пока нет данных в журнале")
+            return
+
+        left, right, top, bottom = 48, 20, 24, 48
+        width = max(self.width() - left - right, 1)
+        height = max(self.height() - top - bottom, 1)
+        max_count = max(count for _, count in self.bars) or 1
+        n = len(self.bars)
+        gap = 12
+        bar_w = max((width - gap * (n + 1)) / n, 24)
+        colors = ["#0e6b52", "#9a4d12", "#3b5bdb", "#8b5cf6", "#b45309", "#0f766e"]
+
+        painter.setPen(QPen(QColor("#e3d9cc"), 1))
+        painter.drawLine(left, top + height, left + width, top + height)
+
+        for index, (label, count) in enumerate(self.bars):
+            x = left + gap + index * (bar_w + gap)
+            bar_h = (count / max_count) * (height - 8)
+            y = top + height - bar_h
+            color = QColor(colors[index % len(colors)])
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(color)
+            painter.drawRoundedRect(int(x), int(y), int(bar_w), int(bar_h), 6, 6)
+            painter.setPen(QColor("#1e1a16"))
+            painter.drawText(
+                int(x), int(y) - 18, int(bar_w), 16, Qt.AlignCenter, str(count)
+            )
+            painter.drawText(
+                int(x - 4), top + height + 6, int(bar_w + 8), 36, Qt.AlignHCenter | Qt.TextWordWrap, label
+            )
+
+
+class ActivityDialog(QDialog):
+    """Окно с графиком активности по журналу."""
+
+    def __init__(self, api, parent=None):
+        super().__init__(parent)
+        self.api = api
+        self.setWindowTitle("Активность")
+        self.resize(560, 380)
+        layout = QVBoxLayout(self)
+        hint = QLabel("Сколько раз каждое действие попадало в журнал (таблица logs).")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        self.chart = ActivityChart()
+        layout.addWidget(self.chart, 1)
+        button = QPushButton("Обновить")
+        button.clicked.connect(self.reload)
+        layout.addWidget(button)
+
+    def reload(self):
+        try:
+            rows = self.api.stats()
+        except ApiError as exc:
+            QMessageBox.warning(self, "Активность", str(exc))
+            self.chart.set_data([])
+            return
+        self.chart.set_data(rows or [])
 
 
 class MapWidget(QWidget):
@@ -255,6 +350,7 @@ class MainWindow(QMainWindow):
         self.task_id = None
         self.dirty = False
         self.log_dialog = None
+        self.activity_dialog = None
         self.setWindowTitle("Задача коммивояжёра")
         self.resize(1100, 720)
         self.setMinimumSize(900, 600)
@@ -345,9 +441,14 @@ class MainWindow(QMainWindow):
         solve_button.setObjectName("primary")
         solve_button.clicked.connect(self.solve)
         algo_layout.addWidget(solve_button)
+        extra_row = QHBoxLayout()
         logs_button = QPushButton("Логи")
         logs_button.clicked.connect(self.show_logs)
-        algo_layout.addWidget(logs_button)
+        activity_button = QPushButton("Активность")
+        activity_button.clicked.connect(self.show_activity)
+        extra_row.addWidget(logs_button)
+        extra_row.addWidget(activity_button)
+        algo_layout.addLayout(extra_row)
         left.addWidget(algo)
         left.addStretch(1)
 
@@ -610,6 +711,14 @@ class MainWindow(QMainWindow):
         self.log_dialog.show()
         self.log_dialog.raise_()
         self.log_dialog.activateWindow()
+
+    def show_activity(self):
+        if self.activity_dialog is None:
+            self.activity_dialog = ActivityDialog(self.api, self)
+        self.activity_dialog.reload()
+        self.activity_dialog.show()
+        self.activity_dialog.raise_()
+        self.activity_dialog.activateWindow()
 
 
 def _num(value):

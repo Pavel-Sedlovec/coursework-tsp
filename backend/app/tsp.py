@@ -79,6 +79,7 @@ def solve_brute(cities):
     if count > BRUTE_LIMIT:
         raise ValueError(
             f"Полный перебор только до {BRUTE_LIMIT} городов: дальше (n-1)! слишком велик. "
+            "Возьми алгоритм nearest."
         )
     best_order = None
     best_distance = math.inf

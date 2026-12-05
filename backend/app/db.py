@@ -337,6 +337,23 @@ def list_logs(limit=300):
     return _run(work)
 
 
+def activity_stats():
+    """Сколько раз каждое действие встречалось в журнале."""
+
+    def work(cur):
+        cur.execute(
+            """
+            SELECT action, COUNT(*)
+            FROM logs
+            GROUP BY action
+            ORDER BY COUNT(*) DESC, action
+            """
+        )
+        return [{"action": row[0], "count": int(row[1])} for row in cur.fetchall()]
+
+    return _run(work)
+
+
 def _same_cities(old, new):
     if len(old) != len(new):
         return False
