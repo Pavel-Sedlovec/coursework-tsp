@@ -40,10 +40,8 @@ def test_nearest_is_worse_on_example():
     assert "24" in brute["steps"][1]
 
 
-def test_brute_refuses_eleven_cities():
+def test_nearest_accepts_more_than_ten_cities():
     cities = [{"name": str(i), "x": float(i), "y": 0} for i in range(11)]
-    with pytest.raises(ValueError, match="10"):
-        solve(cities, "brute")
     nearest = solve(cities, "nearest")
     assert len(nearest["order"]) == 11
 

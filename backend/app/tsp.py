@@ -10,14 +10,13 @@
 Оба направления (туда и обратно) перебор тоже проверяет.
 
 Алгоритмы:
-- brute   — полный перебор, ответ точный, до 10 городов;
+- brute   — полный перебор, ответ точный, для любого числа городов;
 - nearest — ближайший сосед, быстро, оптимум не обещает.
 """
 
 import itertools
 import math
 
-BRUTE_LIMIT = 10
 
 TITLES = {
     "brute": "Полный перебор",
@@ -76,11 +75,6 @@ def prepare(cities):
 
 def solve_brute(cities):
     count = len(cities)
-    if count > BRUTE_LIMIT:
-        raise ValueError(
-            f"Полный перебор только до {BRUTE_LIMIT} городов: дальше (n-1)! слишком велик. "
-            "Возьми алгоритм nearest."
-        )
     best_order = None
     best_distance = math.inf
     checked = 0

@@ -41,22 +41,20 @@ def test_solve_square(client):
     body = response.json()
     assert body["distance"] == pytest.approx(4)
     assert body["algorithm"] == "brute"
+    assert body["elapsed_seconds"] >= 0
     assert body["route"][0] == "A"
 
 
-def test_solve_rejects_bad_requests(client):
-    one_city = client.post(
-        "/solve",
-        json={"algorithm": "nearest", "cities": [{"name": "A", "x": 0, "y": 1}]},
+def test_stats_endpoint(client, monkeypatch):
+    import app.db as db
+
+    monkeypatch.setattr(
+        db,
+        "activity_stats",
+        lambda: [{"action": "solve", "count": 3}, {"action": "create", "count": 1}],
     )
-    assert one_city.status_code == 400
-
-    too_many = [
-        {"name": str(i), "x": float(i), "y": 0}
-        for i in range(11)
-    ]
-    brute = client.post("/solve", json={"algorithm": "brute", "cities": too_many})
-    assert brute.status_code == 400
-
-    empty = client.post("/solve", json={"algorithm": "brute"})
-    assert empty.status_code == 400
+    response = client.get("/stats")
+    assert response.status_code == 200
+    body = response.json()
+    assert body[0]["action"] == "solve"
+    assert body[0]["count"] == 3

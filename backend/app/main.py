@@ -1,6 +1,7 @@
 """HTTP API. Окно Qt ходит только сюда, в базу само не лезет."""
 
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -136,8 +137,10 @@ def solve_route(body: SolveIn):
     else:
         raise HTTPException(status_code=400, detail="Нужны города или id задания")
 
+    started = time.perf_counter()
     try:
         result = solve(raw, body.algorithm)
+        result["elapsed_seconds"] = time.perf_counter() - started
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

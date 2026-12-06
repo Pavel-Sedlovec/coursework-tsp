@@ -7,6 +7,8 @@ import sys
 import requests
 from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.figure import Figure
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -152,57 +154,39 @@ ACTION_TITLES = {
 
 
 class ActivityChart(QWidget):
-    """Столбчатый график: сколько раз каждое действие в логах."""
-
+    """График активности Matplotlib; холст и оси создаются один раз."""
     def __init__(self):
         super().__init__()
-        self.bars = []  # list of (label, count)
+        self.bars = []
+        self.figure = Figure(figsize=(6, 3), tight_layout=True)
+        self.canvas = FigureCanvas(self.figure)
+        self.axes = self.figure.add_subplot(111)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.canvas)
         self.setMinimumSize(420, 280)
+        self.set_data([])
 
     def set_data(self, rows):
-        self.bars = [
-            (ACTION_TITLES.get(row["action"], row["action"]), int(row["count"]))
-            for row in rows
-        ]
-        self.update()
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#fffdf8"))
-
+        self.bars = [(ACTION_TITLES.get(r["action"], r["action"]), int(r["count"])) for r in rows]
+        self.axes.clear()
+        self.axes.set_facecolor("#fffdf8")
+        self.figure.set_facecolor("#fffdf8")
         if not self.bars:
-            painter.setPen(QColor("#6f675e"))
-            painter.drawText(self.rect(), Qt.AlignCenter, "Пока нет данных в журнале")
-            return
-
-        left, right, top, bottom = 48, 20, 24, 48
-        width = max(self.width() - left - right, 1)
-        height = max(self.height() - top - bottom, 1)
-        max_count = max(count for _, count in self.bars) or 1
-        n = len(self.bars)
-        gap = 12
-        bar_w = max((width - gap * (n + 1)) / n, 24)
-        colors = ["#0e6b52", "#9a4d12", "#3b5bdb", "#8b5cf6", "#b45309", "#0f766e"]
-
-        painter.setPen(QPen(QColor("#e3d9cc"), 1))
-        painter.drawLine(left, top + height, left + width, top + height)
-
-        for index, (label, count) in enumerate(self.bars):
-            x = left + gap + index * (bar_w + gap)
-            bar_h = (count / max_count) * (height - 8)
-            y = top + height - bar_h
-            color = QColor(colors[index % len(colors)])
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(color)
-            painter.drawRoundedRect(int(x), int(y), int(bar_w), int(bar_h), 6, 6)
-            painter.setPen(QColor("#1e1a16"))
-            painter.drawText(
-                int(x), int(y) - 18, int(bar_w), 16, Qt.AlignCenter, str(count)
-            )
-            painter.drawText(
-                int(x - 4), top + height + 6, int(bar_w + 8), 36, Qt.AlignHCenter | Qt.TextWordWrap, label
-            )
+            self.axes.text(.5, .5, "Пока нет данных в журнале", ha="center", va="center",
+                           transform=self.axes.transAxes, color="#6f675e")
+            self.axes.set_xticks([])
+            self.axes.set_yticks([])
+        else:
+            labels, counts = zip(*self.bars)
+            palette = ["#0e6b52", "#9a4d12", "#3b5bdb", "#8b5cf6", "#b45309", "#0f766e"]
+            bars = self.axes.bar(labels, counts, color=[palette[i % len(palette)] for i in range(len(counts))])
+            self.axes.bar_label(bars, padding=3)
+            self.axes.set_ylabel("Количество")
+            self.axes.tick_params(axis="x", labelrotation=20)
+            self.axes.grid(axis="y", alpha=.2)
+            self.axes.set_axisbelow(True)
+        self.canvas.draw_idle()
 
 
 class ActivityDialog(QDialog):
@@ -432,7 +416,7 @@ class MainWindow(QMainWindow):
         algo_layout.addWidget(self.brute_radio)
         algo_layout.addWidget(self.nearest_radio)
         hint = QLabel(
-            "Старт — первая строка. Перебор проверяет все порядки (не больше 10 городов) "
+            "Старт — первая строка. Полный перебор проверяет все порядки "
             "и находит минимум. Сосед каждый раз идёт в ближайший город и может промахнуться."
         )
         hint.setWordWrap(True)
@@ -462,6 +446,8 @@ class MainWindow(QMainWindow):
         font.setBold(True)
         self.distance_label.setFont(font)
         right_layout.addWidget(self.distance_label)
+        self.time_label = QLabel("Время расчёта: —")
+        right_layout.addWidget(self.time_label)
         self.map = MapWidget()
         right_layout.addWidget(self.map, 1)
         self.explain = QTextEdit()
@@ -563,6 +549,7 @@ class MainWindow(QMainWindow):
         self.dirty = False
         self.map.show_route([], [])
         self.distance_label.setText("Маршрут ещё не посчитан")
+        self.time_label.setText("Время расчёта: —")
         self.explain.clear()
 
     def refresh_tasks(self, keep_id=None, quiet=False):
@@ -620,10 +607,13 @@ class MainWindow(QMainWindow):
                 f"{solution.get('algorithm_title', solution['algorithm'])}: "
                 f"{solution['distance']:.3f}"
             )
+            elapsed = solution.get("elapsed_seconds")
+            self.time_label.setText(f"Время расчёта: {elapsed:.6f} с" if elapsed is not None else "Время расчёта: —")
             self.explain.setPlainText("\n".join(solution.get("steps") or []))
             self.map.show_route(task["cities"], solution.get("order") or [])
         else:
             self.distance_label.setText("Сохранённого маршрута нет")
+            self.time_label.setText("Время расчёта: —")
             self.explain.clear()
             self.map.show_route(task["cities"], [])
 
@@ -695,6 +685,7 @@ class MainWindow(QMainWindow):
             return
         QApplication.restoreOverrideCursor()
         self.distance_label.setText(f"{result['algorithm_title']}: {result['distance']:.3f}")
+        self.time_label.setText(f"Время расчёта: {result.get('elapsed_seconds', 0):.6f} с")
         self.explain.setPlainText("\n".join(result["steps"]))
         self.map.show_route(cities, result["order"])
         if task_id is None and self.dirty and self.task_id is not None:
