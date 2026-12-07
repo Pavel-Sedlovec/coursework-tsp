@@ -5,7 +5,7 @@ import os
 import sys
 
 import requests
-from PySide6.QtCore import Qt, QPointF
+from PySide6.QtCore import Qt, QPointF, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
@@ -164,7 +164,7 @@ class ActivityChart(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.canvas)
-        self.setMinimumSize(420, 280)
+        self.setMinimumSize(380, 210)
         self.set_data([])
 
     def set_data(self, rows):
@@ -335,6 +335,10 @@ class MainWindow(QMainWindow):
         self.dirty = False
         self.log_dialog = None
         self.activity_dialog = None
+        self.activity_chart = None
+        self.activity_timer = QTimer(self)
+        self.activity_timer.setInterval(2500)
+        self.activity_timer.timeout.connect(self.refresh_activity_chart)
         self.setWindowTitle("Задача коммивояжёра")
         self.resize(1100, 720)
         self.setMinimumSize(900, 600)
@@ -428,12 +432,15 @@ class MainWindow(QMainWindow):
         extra_row = QHBoxLayout()
         logs_button = QPushButton("Логи")
         logs_button.clicked.connect(self.show_logs)
-        activity_button = QPushButton("Активность")
-        activity_button.clicked.connect(self.show_activity)
         extra_row.addWidget(logs_button)
-        extra_row.addWidget(activity_button)
         algo_layout.addLayout(extra_row)
         left.addWidget(algo)
+
+        activity_box = QGroupBox("Диаграмма активности")
+        activity_layout = QVBoxLayout(activity_box)
+        self.activity_chart = ActivityChart()
+        activity_layout.addWidget(self.activity_chart)
+        left.addWidget(activity_box)
         left.addStretch(1)
 
         right = QWidget()
@@ -469,6 +476,19 @@ class MainWindow(QMainWindow):
         self.dirty = False
         self._draw_current(clear_route=True)
         self.refresh_tasks(quiet=True)
+        self.refresh_activity_chart()
+        self.activity_timer.start()
+
+    def refresh_activity_chart(self):
+        """Refresh the embedded chart from the server activity statistics."""
+        try:
+            rows = self.api.stats()
+        except ApiError as exc:
+            # Keep the last successful chart visible during temporary API outages.
+            self.statusBar().showMessage(f"Не удалось обновить график активности: {exc}", 5000)
+            return
+        if self.activity_chart is not None:
+            self.activity_chart.set_data(rows or [])
 
     def _on_table_changed(self, _item):
         self.dirty = True
@@ -638,6 +658,7 @@ class MainWindow(QMainWindow):
         self.dirty = False
         self.refresh_tasks(keep_id=task["id"], quiet=True)
         self.statusBar().showMessage(f"{verb}: «{task['name']}», id={task['id']}")
+        self.refresh_activity_chart()
 
     def delete_selected(self):
         task_id = self.combo.currentData()
@@ -657,6 +678,7 @@ class MainWindow(QMainWindow):
             self.task_id = None
         self.refresh_tasks(keep_id=None, quiet=True)
         self.statusBar().showMessage("Удалено. Метки на экране остались, их можно вернуть из базы.")
+        self.refresh_activity_chart()
 
     def restore_last(self):
         try:
@@ -667,6 +689,7 @@ class MainWindow(QMainWindow):
         self.refresh_tasks(keep_id=task["id"], quiet=True)
         self._apply_task(task)
         self.statusBar().showMessage(f"Восстановлено «{task['name']}», новый id={task['id']}")
+        self.refresh_activity_chart()
 
     def solve(self):
         try:
@@ -694,6 +717,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Посчитано. Чтобы маршрут лежал в базе, сначала сохрани задание и реши ещё раз.")
         else:
             self.statusBar().showMessage("Посчитано и записано в базу.")
+        self.refresh_activity_chart()
 
     def show_logs(self):
         if self.log_dialog is None:
@@ -703,13 +727,6 @@ class MainWindow(QMainWindow):
         self.log_dialog.raise_()
         self.log_dialog.activateWindow()
 
-    def show_activity(self):
-        if self.activity_dialog is None:
-            self.activity_dialog = ActivityDialog(self.api, self)
-        self.activity_dialog.reload()
-        self.activity_dialog.show()
-        self.activity_dialog.raise_()
-        self.activity_dialog.activateWindow()
 
 
 def _num(value):
